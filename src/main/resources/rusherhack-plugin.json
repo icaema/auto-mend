@@ -2,10 +2,9 @@
   "Plugin-Class": "org.icaema.AutoMend",
   "Name": "${project.plugin_name}",
   "Version": "${project.plugin_version}",
-  "Description": "Example rusherhack plugin",
-  "URL": "https://github.com/RusherDevelopment/example-plugin",
+  "Description": "AutoMend for Rusherhacks",
+  "URL": "https://github.com/Icaema/auto-mend",
   "Authors": [
-    "John200410",
     "Icaema"
   ],
   "Minecraft-Versions": [

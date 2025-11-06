@@ -22,7 +22,7 @@ public class AutoMendModule extends ToggleableModule {
 
     private final BooleanSetting s_disableAutoTotem = new BooleanSetting("DisableAutoTotem", "Disable the AutoTotem module while mending", true);
     private final BooleanSetting s_disableAutoArmor = new BooleanSetting("DisableAutoArmor", "Disable the AutoArmor module while mending", true);
-    private final BooleanSetting s_onlyElytras = new BooleanSetting("OnlyElytras", "Only mend elytras", true);
+    private final BooleanSetting s_onlyElytras = new BooleanSetting("OnlyElytras", "Only mend elytras", false);
     private final BooleanSetting s_wearElytras = new BooleanSetting("WearElytras", "Wear elytras on your back instead of mending in the off hand", true);
 //    private final BooleanSetting s_saveInventory = new BooleanSetting("SaveInventory", "Save your inventory item locations so they are put back in the right slots", true);
     private final BooleanSetting s_autoDisable = new BooleanSetting("AutoDisable", "Disable module after finishing mending", true);
@@ -45,7 +45,7 @@ public class AutoMendModule extends ToggleableModule {
                 this.s_disableAutoArmor,
                 this.s_onlyElytras,
                 this.s_wearElytras,
-                //this.s_saveInventory,
+                //this.s_saveInventory, // maybe implement later
                 this.s_autoDisable
         );
     }
@@ -77,7 +77,7 @@ public class AutoMendModule extends ToggleableModule {
 
     private boolean currentlyMendingElytraBack() {
         if (mc.player == null || mc.level == null) return false;
-        Iterable<ItemStack> armorSlots = mc.player.getArmorSlots();
+        Iterable<ItemStack> armorSlots = mc.player.getArmorSlots(); // this could be optimized, but idk the intricacies of inventory stuff yet.
         for (ItemStack stack : armorSlots) {
             if (stack.getItem() != Items.ELYTRA) continue;
             if (stack.isDamaged() && hasMending(stack)) return true;
@@ -85,55 +85,62 @@ public class AutoMendModule extends ToggleableModule {
         return false;
     }
 
-    private boolean anyItemsToMend() {
-        int nextItemToMend = InventoryUtils.findItem(itemStack -> {
-            if (this.s_onlyElytras.getValue() && itemStack.getItem() == Items.ELYTRA) return false;
-            return itemStack.isDamaged() && hasMending(itemStack);
-        }, true, true);
-        if  (nextItemToMend != -1) return true;
+    /**
+     * Attempts to mend an elytra in the chest slot.
+     *
+     * @return 1 if swapped, 0 if no need to swap, or -1 if no more elytras to mend
+     */
+    private int elytraBackMend() {
+        if (!this.s_wearElytras.getValue()) return -1;
+        if (currentlyMendingElytraBack()) return 0;
 
-        return currentlyMendingElytraBack();
+        int nextElytraToMend = InventoryUtils.findItem(itemStack -> {
+            if (!(itemStack.isDamaged() && hasMending(itemStack))) return false;
+            return itemStack.getItem() == Items.ELYTRA;
+        }, true, true);
+
+        if (nextElytraToMend == -1) return -1;
+
+        moveSlotToBack(nextElytraToMend);
+        ChatUtils.print("Swapped Mending Item");
+        return 1;
     }
 
+    /**
+     * Attempts to mend an item in the offhand slot.
+     *
+     * @return 1 if swapped, 0 if no need to swap, or -1 if no more items to mend
+     */
+    private int itemMend() {
+        if (currentlyMendingOffhand()) return 0;
+
+        int nextItemToMend = InventoryUtils.findItem(itemStack -> {
+            if (!(itemStack.isDamaged() && hasMending(itemStack))) return false;
+            if (itemStack.getItem() == Items.ELYTRA && this.s_wearElytras.getValue()) return false; // this is handled by elytraBackMend, don't worry about it here
+            if (itemStack.getItem() != Items.ELYTRA && this.s_onlyElytras.getValue()) return false; // only look at elytras if onlyElytras is enabled.
+            return true;
+        }, true, true);
+
+        if (nextItemToMend == -1) return -1;
+
+        InventoryUtils.swapSlots(nextItemToMend, 40);
+        ChatUtils.print("Swapped Mending Item");
+        return 1;
+    }
 
     @Subscribe
     private void onUpdate(EventUpdate eventUpdate) {
         if (mc.player == null || mc.level == null) return;
 
-        if (!anyItemsToMend()) {
+        int didElytraMend = this.s_wearElytras.getValue() ? elytraBackMend(): -1;
+        int didItemMend = itemMend();
+
+        // nothing to mend, we are done here
+        if (this.s_autoDisable.getValue() && didElytraMend == -1 && didItemMend == -1) {
             ChatUtils.print("Mending Complete! Disabling AutoMend and re-enabling modules if it disabled them.");
             this.setToggled(false);
-            return;
-        };
-
-        elytraBackSwap: {
-            if (!this.s_wearElytras.getValue()) break elytraBackSwap;
-            if (currentlyMendingElytraBack()) break elytraBackSwap;
-
-            int nextElytraToMend = InventoryUtils.findItem(itemStack -> {
-                if (itemStack.getItem() != Items.ELYTRA) return false;
-                return itemStack.isDamaged() && hasMending(itemStack);
-            }, true, true);
-            if (nextElytraToMend == -1) break elytraBackSwap;
-            moveSlotToBack(nextElytraToMend);
-            ChatUtils.print("Swapped Mending Item");
         }
-
-        itemSwap: {
-            if (currentlyMendingOffhand()) break itemSwap;
-            int nextItemToMend = InventoryUtils.findItem(itemStack -> {
-                if (this.s_wearElytras.getValue() && itemStack.getItem() == Items.ELYTRA) return false;
-                return itemStack.isDamaged() && hasMending(itemStack);
-            }, true, true);
-            if (nextItemToMend == -1) break itemSwap;
-
-            InventoryUtils.swapSlots(nextItemToMend, 40);
-            ChatUtils.print("Swapped Mending Item");
-        }
-
-
     }
-
 
     @Override
     public void onEnable() {
